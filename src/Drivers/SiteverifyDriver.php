@@ -3,6 +3,7 @@
 namespace Webpatser\LivewireGate\Drivers;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -70,11 +71,7 @@ abstract class SiteverifyDriver implements Driver
         }
 
         try {
-            $response = Http::asForm()
-                ->acceptJson()
-                ->timeout($this->timeout())
-                ->connectTimeout($this->timeout())
-                ->post($this->endpoint(), $this->payload($token, $ip));
+            $response = $this->request()->post($this->endpoint(), $this->payload($token, $ip));
         } catch (ConnectionException $exception) {
             return $this->logged(Verification::fail([Verification::CONNECTION_FAILED]), $exception->getMessage());
         }
@@ -100,6 +97,18 @@ abstract class SiteverifyDriver implements Driver
             'action' => $this->action(),
             'invisible' => $this->invisible(),
         ];
+    }
+
+    /**
+     * The HTTP request the payload is posted with. Drivers that
+     * authenticate with a header add it here.
+     */
+    protected function request(): PendingRequest
+    {
+        return Http::asForm()
+            ->acceptJson()
+            ->timeout($this->timeout())
+            ->connectTimeout($this->timeout());
     }
 
     /**

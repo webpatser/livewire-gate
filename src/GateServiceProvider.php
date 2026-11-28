@@ -4,6 +4,8 @@ namespace Webpatser\LivewireGate;
 
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Webpatser\LivewireGate\Drivers\AltchaDriver;
+use Webpatser\LivewireGate\Http\Controllers\AltchaChallengeController;
 use Webpatser\LivewireGate\Http\Middleware\EnsureCaptchaPassed;
 
 class GateServiceProvider extends ServiceProvider
@@ -23,6 +25,8 @@ class GateServiceProvider extends ServiceProvider
 
         $this->app->make(Router::class)->aliasMiddleware('captcha', EnsureCaptchaPassed::class);
 
+        $this->registerAltchaRoute();
+
         if ($this->app->runningInConsole()) {
             $this->publishes([
                 __DIR__.'/../config/livewire-gate.php' => config_path('livewire-gate.php'),
@@ -36,5 +40,31 @@ class GateServiceProvider extends ServiceProvider
                 __DIR__.'/../lang' => lang_path('vendor/gate'),
             ], 'gate-lang');
         }
+    }
+
+    /**
+     * The ALTCHA challenge endpoint, only when that driver has its HMAC key.
+     */
+    protected function registerAltchaRoute(): void
+    {
+        if ($this->app->routesAreCached()) {
+            return;
+        }
+
+        $driver = new AltchaDriver('altcha', $this->app->make(CaptchaManager::class)->configFor('altcha'));
+
+        if (! $driver->enabled()) {
+            return;
+        }
+
+        $throttle = (string) config('livewire-gate.drivers.altcha.challenge_throttle', '30,1');
+
+        $router = $this->app->make(Router::class);
+
+        $router->get($driver->challengePath(), AltchaChallengeController::class)
+            ->middleware($throttle !== '' ? ['throttle:'.$throttle] : [])
+            ->name(AltchaDriver::ROUTE_NAME);
+
+        $router->getRoutes()->refreshNameLookups();
     }
 }

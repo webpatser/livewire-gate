@@ -7,7 +7,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Manager;
 use InvalidArgumentException;
 use Webpatser\LivewireGate\Contracts\Driver;
+use Webpatser\LivewireGate\Drivers\AltchaDriver;
 use Webpatser\LivewireGate\Drivers\FakeDriver;
+use Webpatser\LivewireGate\Drivers\FriendlyCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\HCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\ReCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\TurnstileDriver;
@@ -203,6 +205,16 @@ class CaptchaManager extends Manager
     protected function createRecaptchaDriver(): ReCaptchaDriver
     {
         return new ReCaptchaDriver('recaptcha', $this->configFor('recaptcha'));
+    }
+
+    protected function createFriendlycaptchaDriver(): FriendlyCaptchaDriver
+    {
+        return new FriendlyCaptchaDriver('friendlycaptcha', $this->configFor('friendlycaptcha'));
+    }
+
+    protected function createAltchaDriver(): AltchaDriver
+    {
+        return new AltchaDriver('altcha', $this->configFor('altcha'));
     }
 
     /**

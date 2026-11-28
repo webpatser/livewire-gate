@@ -109,6 +109,30 @@ return [
             'domain' => env('RECAPTCHA_DOMAIN', 'www.google.com'),
         ],
 
+        // "api_endpoint" is "global", "eu" (paid plans) or a URL; "start" is
+        // when the puzzle starts: "auto", "focus" or "none".
+        'friendlycaptcha' => [
+            'site_key' => env('FRIENDLY_CAPTCHA_SITE_KEY'),
+            'secret_key' => env('FRIENDLY_CAPTCHA_API_KEY'),
+            'api_endpoint' => env('FRIENDLY_CAPTCHA_ENDPOINT', 'global'),
+            'start' => env('FRIENDLY_CAPTCHA_START', 'auto'),
+        ],
+
+        // Self-hosted proof of work: no third-party request. "complexity" is
+        // the highest number the browser may have to try, "expiry" the
+        // challenge lifetime in seconds. The challenge is served at
+        // "challenge_path", throttled to "challenge_throttle" (per IP,
+        // "requests,minutes"). Set "script_url" to serve the widget yourself.
+        'altcha' => [
+            'hmac_key' => env('ALTCHA_HMAC_KEY'),
+            'complexity' => (int) env('ALTCHA_COMPLEXITY', 100000),
+            'expiry' => (int) env('ALTCHA_EXPIRY', 1200),
+            'challenge_path' => env('ALTCHA_CHALLENGE_PATH', 'livewire-gate/altcha/challenge'),
+            'challenge_throttle' => env('ALTCHA_CHALLENGE_THROTTLE', '30,1'),
+            'script_url' => env('ALTCHA_SCRIPT_URL'),
+            'cache_store' => env('ALTCHA_CACHE_STORE'),
+        ],
+
     ],
 
 ];
