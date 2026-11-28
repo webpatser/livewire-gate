@@ -166,9 +166,17 @@ it('translates the gate and the validation messages to dutch', function () {
         ->toContain('aria-label="Beveiligingscontrole"');
 });
 
-it('ships every english key in dutch', function () {
+it('ships exactly the english keys in every locale', function (string $locale) {
     $en = require __DIR__.'/../../lang/en/gate.php';
-    $nl = require __DIR__.'/../../lang/nl/gate.php';
+    $translated = require __DIR__."/../../lang/{$locale}/gate.php";
 
-    expect(array_keys($nl))->toBe(array_keys($en));
+    expect(array_keys($translated))->toBe(array_keys($en))
+        ->and(array_filter($translated, fn (mixed $line): bool => ! is_string($line) || trim($line) === ''))->toBe([])
+        ->and(str_contains($translated['throttled'], ':seconds'))->toBeTrue();
+})->with(['de', 'es', 'fr', 'it', 'nl', 'pt']);
+
+it('ships the seven documented locales', function () {
+    $locales = array_map('basename', glob(__DIR__.'/../../lang/*', GLOB_ONLYDIR));
+
+    expect($locales)->toEqualCanonicalizing(['de', 'en', 'es', 'fr', 'it', 'nl', 'pt']);
 });

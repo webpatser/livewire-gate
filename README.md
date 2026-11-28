@@ -36,8 +36,10 @@ The service provider and the `Captcha` facade are discovered automatically. Publ
 ```bash
 php artisan vendor:publish --tag=gate-config   # config/livewire-gate.php
 php artisan vendor:publish --tag=gate-views    # resources/views/vendor/gate
-php artisan vendor:publish --tag=gate-lang     # lang/vendor/gate (en, nl)
+php artisan vendor:publish --tag=gate-lang     # lang/vendor/gate
 ```
+
+The gate ships translations in seven locales: `de`, `en`, `es`, `fr`, `it`, `nl` and `pt`. Other locales fall back to English; publish the language files to add one.
 
 Pick a driver and add its keys to `.env`:
 
@@ -89,19 +91,26 @@ The gate decides what is shown; the middleware enforces it. Attach `captcha` to 
 Route::post('/contact', ContactController::class)->middleware('captcha');
 ```
 
-Fortify registers its own routes, so add the middleware to its POST routes once everything has booted, for example in `AppServiceProvider::boot()`:
+Fortify registers its own routes, so add the middleware to its POST routes once everything has booted, for example in `AppServiceProvider::boot()`. Fortify names its routes after adding them to the collection, so refresh the name lookups first, otherwise `getByName()` finds nothing:
 
 ```php
 use Illuminate\Support\Facades\Route;
 
 $this->app->booted(function (): void {
+    $routes = Route::getRoutes();
+    $routes->refreshNameLookups();
+
     foreach (['login.store', 'register.store'] as $name) {
-        Route::getRoutes()->getByName($name)?->middleware('captcha');
+        $routes->getByName($name)?->middleware('captcha');
     }
 });
 ```
 
 Only the POST routes need it; the GET pages render the gate.
+
+### Errors and old input survive the gate
+
+With `single_use` a failed POST (a wrong password, a validation error) redirects back to a page that shows the gate again, not the form, so its flashed errors and old input would age out before the form returns. The gate keeps them: on mount it copies the flashed errors and old input into the session (server side only, never into the component snapshot or the HTML), and right before the reveal it flashes them again, so the revealed form shows the same errors and `old()` values it would have shown without the gate. The copy belongs to the page it was taken on, lives no longer than `pass_ttl` and is dropped by `Captcha::forget()`. Password fields are never carried, and neither is the gate's own `captcha` error: after a successful check, "Please complete the security check first" would be stale.
 
 Without a valid pass the middleware throws a validation error on the key `captcha` (redirect back with input for forms, 422 for JSON requests). With `single_use` (default) the pass is spent on the first protected request, so a failed login shows the gate again. `captcha:hcaptcha` checks a pass from another driver.
 
@@ -126,7 +135,7 @@ $request->validate([
 | hCaptcha | `hcaptcha` | `HCAPTCHA_SITE_KEY`, `HCAPTCHA_SECRET_KEY` | |
 | Google reCAPTCHA | `recaptcha` | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | `RECAPTCHA_VERSION` (`v2` checkbox or `v3` score), `RECAPTCHA_MIN_SCORE` (0.5), `RECAPTCHA_ACTION`, `RECAPTCHA_DOMAIN` (`www.recaptcha.net` where google.com is blocked) |
 | Friendly Captcha | `friendlycaptcha` | `FRIENDLY_CAPTCHA_SITE_KEY`, `FRIENDLY_CAPTCHA_API_KEY` | `FRIENDLY_CAPTCHA_ENDPOINT` (`global` or `eu`), `FRIENDLY_CAPTCHA_START` (`auto`, `focus`, `none`) |
-| Altcha | `altcha` | `ALTCHA_HMAC_KEY` | self-hosted proof of work: the package serves the challenge and verifies locally, no third-party request. `ALTCHA_COMPLEXITY`, `ALTCHA_EXPIRY`, `ALTCHA_CHALLENGE_PATH`, `ALTCHA_SCRIPT_URL` |
+| Altcha | `altcha` | `ALTCHA_HMAC_KEY` | self-hosted proof of work: the package serves the challenge and verifies locally, no third-party request. `ALTCHA_COMPLEXITY` (100000), `ALTCHA_EXPIRY` (1200 seconds), `ALTCHA_CHALLENGE_PATH`, `ALTCHA_CHALLENGE_THROTTLE` (`30,1`: challenge requests per IP, "requests,minutes"), `ALTCHA_SCRIPT_URL`, `ALTCHA_CACHE_STORE` (cache store for replay protection of used solutions, the default store when empty; use a shared store when you run several servers) |
 
 Shared settings: `CAPTCHA_PASS_TTL` (600 seconds), `CAPTCHA_SINGLE_USE` (true), `CAPTCHA_TIMEOUT` (5 seconds), `CAPTCHA_RATE_LIMIT` (10 verify attempts per IP per minute, 0 disables it), `CAPTCHA_SEND_IP`, `CAPTCHA_THEME` (`auto`, `light`, `dark`; `auto` follows `prefers-color-scheme` for providers without an auto theme), `CAPTCHA_SIZE`, `CAPTCHA_LANGUAGE` (defaults to the app locale).
 

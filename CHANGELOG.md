@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fail closed verification: a timeout, a connection error or an unexpected provider response never grants a pass. Verify attempts are rate limited per IP (`rate_limit`).
 - A driver without its secret is disabled; in production a warning is logged.
 - `Captcha::fake()`, `Captcha::fake(false)` and `Captcha::markPassed()` for tests.
-- `en` and `nl` translations, publishable config, views and language files (`gate-config`, `gate-views`, `gate-lang`).
+- Errors and old input survive the gate: when a protected POST fails and redirects back, the flashed errors and old input are kept server side in the session (never in the component snapshot or the HTML), bound to the page, limited to `pass_ttl` and dropped by `Captcha::forget()`, then flashed again right before the reveal, so the revealed form shows them. Password fields and the package's own `captcha` error are never carried.
+- Translations in seven locales: `de`, `en`, `es`, `fr`, `it`, `nl` and `pt`, publishable config, views and language files (`gate-config`, `gate-views`, `gate-lang`).
 
 [Unreleased]: https://github.com/webpatser/livewire-gate/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/webpatser/livewire-gate/releases/tag/v1.0.0

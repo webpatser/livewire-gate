@@ -15,7 +15,8 @@ use Webpatser\LivewireGate\Support\Messages;
 /**
  * The captcha gate: renders the provider widget, verifies the token the
  * page script hands over, stores the session pass and swaps the page to
- * the same URL (Livewire navigate) so the protected slot renders.
+ * the same URL (Livewire navigate) so the protected slot renders. Flashed
+ * errors and old input are carried across in the session (Support\CarriedFlash).
  */
 class GateCaptcha extends Component
 {
@@ -44,6 +45,13 @@ class GateCaptcha extends Component
     {
         $this->driver = filled($driver) ? $driver : null;
         $this->url = $this->currentUrl();
+
+        // Livewire seeds a component's error bag from the errors shared with
+        // the views and keeps those whose key matches a property in the
+        // snapshot; the gate shows no form errors, so it starts empty.
+        $this->setErrorBag([]);
+
+        $this->captcha()->carriedFlash()->capture($this->url);
     }
 
     /**
@@ -149,9 +157,17 @@ class GateCaptcha extends Component
         return static::$script ??= (string) file_get_contents(__DIR__.'/../../resources/js/livewire-gate.js');
     }
 
+    /**
+     * Swap to the gated page. Errors and old input the gate held back are
+     * flashed again first, so the revealed form shows them.
+     */
     protected function reveal(): void
     {
-        $this->redirect($this->url !== '' ? $this->url : $this->currentUrl(), navigate: true);
+        $url = $this->url !== '' ? $this->url : $this->currentUrl();
+
+        $this->captcha()->carriedFlash()->restore($url);
+
+        $this->redirect($url, navigate: true);
     }
 
     protected function captcha(): CaptchaManager

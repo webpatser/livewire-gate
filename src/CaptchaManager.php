@@ -13,6 +13,7 @@ use Webpatser\LivewireGate\Drivers\FriendlyCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\HCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\ReCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\TurnstileDriver;
+use Webpatser\LivewireGate\Support\CarriedFlash;
 
 /**
  * Resolves captcha drivers and keeps the session pass.
@@ -162,9 +163,22 @@ class CaptchaManager extends Manager
         return true;
     }
 
+    /**
+     * Drop the pass and the flash data carried across the gate.
+     */
     public function forget(): void
     {
         $this->session()->forget(self::SESSION_KEY);
+        $this->carriedFlash()->forget();
+    }
+
+    /**
+     * The flashed errors and old input carried across the gate, with the
+     * same lifetime limit as a pass.
+     */
+    public function carriedFlash(): CarriedFlash
+    {
+        return new CarriedFlash($this->session(), $this->passTtl());
     }
 
     public function passTtl(): int
