@@ -8,10 +8,14 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportScriptsAndAssets\SupportScriptsAndAssets;
+use Livewire\Livewire;
 use Webpatser\LivewireGate\CaptchaManager;
 use Webpatser\LivewireGate\Support\Messages;
 use Webpatser\LivewireGate\Support\PageUrl;
 use Webpatser\LivewireGate\Support\Reveal;
+
+use function Livewire\store;
 
 /**
  * The captcha gate: renders the provider widget, verifies the token the
@@ -28,6 +32,11 @@ class GateCaptcha extends Component
      * this is not a token. Each driver applies its own tighter limit.
      */
     public const int MAX_TOKEN_LENGTH = 20480;
+
+    /**
+     * The Livewire asset key of the page script (see shareScriptWithMorph()).
+     */
+    public const string SCRIPT_ASSET_KEY = 'livewire-gate-script';
 
     #[Locked]
     public ?string $driver = null;
@@ -63,6 +72,8 @@ class GateCaptcha extends Component
         $this->setErrorBag([]);
 
         $this->captcha()->carriedFlash()->capture($this->url);
+
+        $this->shareScriptWithMorph();
     }
 
     /**
@@ -202,6 +213,33 @@ class GateCaptcha extends Component
         }
 
         $this->redirect($url, navigate: true);
+    }
+
+    /**
+     * A gate mounted inside a Livewire update (a parent re-render that
+     * shows it for the first time) reaches the page through a morph, and a
+     * morph never runs the inline script in the gate markup. So the page
+     * script travels as a Livewire asset as well: Livewire runs it once per
+     * page (in Livewire 4 with the page nonce), its MutationObserver then
+     * boots this gate and every later one and tears them down when they
+     * leave, and a page that already runs it only rescans. On a page load
+     * the inline script is enough.
+     */
+    protected function shareScriptWithMorph(): void
+    {
+        if (! Livewire::isLivewireRequest()
+            || ! function_exists('Livewire\store')
+            || ! property_exists(SupportScriptsAndAssets::class, 'alreadyRunAssetKeys')
+            || in_array(self::SCRIPT_ASSET_KEY, SupportScriptsAndAssets::$alreadyRunAssetKeys, true)) {
+            return;
+        }
+
+        SupportScriptsAndAssets::$alreadyRunAssetKeys[] = self::SCRIPT_ASSET_KEY;
+
+        $nonce = static::nonce();
+        $tag = '<script data-gate-asset'.($nonce !== null ? ' nonce="'.e($nonce).'"' : '').'>'.static::script().'</script>';
+
+        store($this)->push('assets', $tag, self::SCRIPT_ASSET_KEY);
     }
 
     protected function captcha(): CaptchaManager

@@ -9,6 +9,12 @@
  * the page to the same URL on a pass: with Livewire navigate, or with a
  * plain page load when the gate has data-gate-reveal="reload".
  *
+ * The script runs from the gate markup on a page load and, for a gate that
+ * a Livewire update inserts (a morph never runs inline scripts), as a
+ * Livewire asset. It boots once per page; running it again only rescans.
+ * The MutationObserver below boots every gate that enters the DOM later
+ * and tears down every gate that leaves it.
+ *
  * Custom drivers: window.LivewireGate.register('name', function (ctx) {...})
  * from a 'livewire-gate:init' listener (or any time later).
  */

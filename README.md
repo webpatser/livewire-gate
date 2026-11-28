@@ -68,11 +68,12 @@ Wrap the form:
 
 - Without a valid pass the wrapper renders the `gate-captcha` Livewire component and never the slot.
 - With a valid pass (or a disabled driver) it renders the slot only.
+- Once a Livewire component has shown the slot, later updates of that same component keep showing it, also after the pass has run out (`pass_ttl`, or every use spent in another tab). See [The pass runs out while the form is open](#the-pass-runs-out-while-the-form-is-open).
 - `driver` picks another driver than the default: `<x-gate::captcha driver="hcaptcha">`.
 - `reveal` picks how the form appears after the check: `<x-gate::captcha reveal="reload">` (see [Reveal mode](#reveal-mode-navigate-or-reload)).
 - A `captcha` validation error (from the middleware) is shown above the gate.
 
-The gate markup uses plain class names (`gate`, `gate__prompt`, `gate__widget`, `gate__status`, `gate__error`, `gate__error-message`, `gate__retry`, `gate__notice`, `gate__noscript`) and no Tailwind or Flux, so every site can restyle it in its own CSS or in the published views. Keep the `data-gate-*` attributes and the `wire:ignore` on the widget container when you edit them.
+The gate markup uses plain class names (`gate`, `gate__prompt`, `gate__widget`, `gate__status`, `gate__error`, `gate__error-message`, `gate__retry`, `gate__notice`, `gate__noscript`) and no Tailwind or Flux, so every site can restyle it in its own CSS or in the published views. Keep the `data-gate-*` attributes and the `wire:ignore` on the widget container when you edit them. A `components/captcha.blade.php` published before 1.1.1 decides with `$gateCaptcha->hasPassed($driver)`; change that `@if` to `$gateCaptcha->showsContent($driver)` so the form stays on screen when the pass runs out (a published `livewire/captcha.blade.php` needs no change).
 
 ## Automatic reveal
 
@@ -229,7 +230,17 @@ The trait only acts in the actions that call `requireCaptcha()`, so steps that a
 @endif
 ```
 
-After a successful submit one use of the pass is spent and the next steps render outside the gate. If the component later goes back to the protected step (a "start over" action), call `$this->returnToGate()` there: the gate needs a page load to start, it cannot boot inside a Livewire morph on a page that never loaded its script.
+After a successful submit one use of the pass is spent and the next steps render outside the gate. If the component later goes back to the protected step (a "start over" action), no extra call is needed: a component that already showed the form shows it again, and one that never did shows the gate, which boots inside the Livewire update like on a page load. The protected submit checks the pass either way.
+
+### The pass runs out while the form is open
+
+A visitor can sit on the form longer than `pass_ttl`, or spend the last use of the pass in another tab. The gate does not pull the form out from under them when the component re-renders (a live select, a validation round trip): replacing a half-filled form with a check would hide their input, and enforcement happens at submit anyway.
+
+- A component that showed the slot keeps showing it on its later updates. The record lives in the session, keyed by the Livewire component id (part of Livewire's checksummed snapshot) and the driver, and only counts in Livewire update requests. Nothing about it is in the snapshot or the HTML, so the client cannot claim it; another session, a new component and every page load decide afresh. The session keeps the last 25 such components.
+- The protected submit (`requireCaptcha()` or the middleware) still demands a valid pass. Without one it returns to the gate as after a failed attempt, with the errors and the input: the visitor passes the check and gets the form back filled in.
+- A page load without a pass shows the gate and no form markup, as always.
+
+The gate itself also boots when a Livewire update inserts it (a component that never showed the slot renders the gate for the first time): Livewire never runs inline scripts it morphs in, so the gate sends its page script along as a Livewire asset, which Livewire runs once per page. From then on the script boots every gate that enters the page and tears down every gate that leaves it.
 
 ### Choosing `max_uses`
 
@@ -289,6 +300,8 @@ $hosts = \Webpatser\LivewireGate\Facades\Captcha::cspHosts(); // ['script-src' =
 The gate ships one inline `<script>`. On sites with a nonce-based policy set `nonce` in `config/livewire-gate.php` (a string, or a callable returning one); without it the package uses the Vite nonce when your app sets one (`Vite::useCspNonce()`). Provider scripts are loaded with the same nonce.
 
 The script uses no Alpine expressions and no `wire:` expressions with arguments, so it works with Livewire `'csp_safe' => true` and a `script-src` without `'unsafe-eval'`.
+
+A gate that a Livewire update inserts brings the script as a Livewire asset (see [The pass runs out while the form is open](#the-pass-runs-out-while-the-form-is-open)). It carries the nonce of the update request; Livewire 4 swaps it for the nonce of the page when Livewire's own scripts carry one (they do with `Vite::useCspNonce()` or `@livewireScripts(['nonce' => ...])`). Livewire 3 does not swap asset nonces, so there, and with a nonce that changes per request and no page nonce known to Livewire 4, the browser blocks that asset under a nonce-based policy; a stable nonce, a hash or `'strict-dynamic'` avoids that. A gate on a page load is not affected.
 
 ## Custom drivers
 

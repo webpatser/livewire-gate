@@ -15,6 +15,7 @@ use Webpatser\LivewireGate\CaptchaManager;
  * @method static array<string, list<string>> cspHosts(?string $driver = null)
  * @method static void markPassed(?string $driver = null)
  * @method static bool hasPassed(?string $driver = null)
+ * @method static bool showsContent(?string $driver = null)
  * @method static bool consume(?string $driver = null)
  * @method static void ensurePassed(?string $driver = null)
  * @method static int maxUses()

@@ -4,6 +4,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
+use Webpatser\LivewireGate\CaptchaManager;
 use Webpatser\LivewireGate\Facades\Captcha;
 use Webpatser\LivewireGate\Support\Messages;
 
@@ -50,6 +51,18 @@ it('renders the slot only with a valid pass', function () {
 it('renders the gate again when the pass has expired', function () {
     useDriver('turnstile');
     grantPass('turnstile', now()->subSeconds(Captcha::passTtl() + 1)->getTimestamp());
+
+    expect(renderGate())->not->toContain('protected-form')->toContain('data-gate-widget');
+});
+
+it('decides afresh on every render of a plain Blade page and remembers nothing there', function () {
+    useDriver('turnstile');
+    grantPass('turnstile');
+
+    expect(renderGate())->toContain('protected-form')
+        ->and(session()->has(CaptchaManager::CONTENT_SESSION_KEY))->toBeFalse();
+
+    Captcha::forget();
 
     expect(renderGate())->not->toContain('protected-form')->toContain('data-gate-widget');
 });

@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Manager;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Livewire\Component;
+use Livewire\Livewire;
+use Livewire\Mechanisms\ExtendBlade\ExtendBlade;
 use Webpatser\LivewireGate\Contracts\Driver;
 use Webpatser\LivewireGate\Drivers\AltchaDriver;
 use Webpatser\LivewireGate\Drivers\FakeDriver;
@@ -28,6 +31,18 @@ use Webpatser\LivewireGate\Support\Messages;
 class CaptchaManager extends Manager
 {
     public const string SESSION_KEY = 'livewire-gate.pass';
+
+    /**
+     * The Livewire components (id and driver) that rendered the protected
+     * content of a gate in this session.
+     */
+    public const string CONTENT_SESSION_KEY = 'livewire-gate.content';
+
+    /**
+     * How many of those components the session remembers; the oldest go
+     * first.
+     */
+    public const int CONTENT_COMPONENTS = 25;
 
     /**
      * Null when not faked, otherwise whether faked verifications pass.
@@ -149,6 +164,37 @@ class CaptchaManager extends Manager
         }
 
         return true;
+    }
+
+    /**
+     * Whether a gate shows its protected content instead of the check: with
+     * a valid pass (or a disabled driver), and on a later Livewire update of
+     * the same component instance that already showed it. The pass running
+     * out while the visitor fills in the form must not swap the form for a
+     * check; the protected submit (middleware or requireCaptcha()) still
+     * demands a valid pass and returns to the gate without one.
+     *
+     * The record is kept in the session, keyed by the Livewire component id
+     * (part of the checksummed snapshot), and only consulted in a Livewire
+     * update request: a page load, a new component and another session
+     * always get the check first.
+     */
+    public function showsContent(?string $driver = null): bool
+    {
+        $name = $this->name($driver);
+        $component = $this->renderingComponentId();
+
+        if ($this->hasPassed($name)) {
+            if ($component !== null && $this->enabled($name)) {
+                $this->rememberContent($component, $name);
+            }
+
+            return true;
+        }
+
+        return $component !== null
+            && $this->isLivewireUpdate()
+            && in_array($this->contentKey($component, $name), $this->contentShown(), true);
     }
 
     /**
@@ -304,6 +350,57 @@ class CaptchaManager extends Manager
     protected function usesSpent(array $pass): int
     {
         return max(0, (int) ($pass['uses'] ?? 0));
+    }
+
+    protected function rememberContent(string $component, string $driver): void
+    {
+        $key = $this->contentKey($component, $driver);
+        $shown = $this->contentShown();
+
+        if (in_array($key, $shown, true)) {
+            return;
+        }
+
+        $shown[] = $key;
+
+        $this->session()->put(self::CONTENT_SESSION_KEY, array_slice($shown, -self::CONTENT_COMPONENTS));
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function contentShown(): array
+    {
+        $shown = $this->session()->get(self::CONTENT_SESSION_KEY);
+
+        return is_array($shown) ? array_values(array_filter($shown, 'is_string')) : [];
+    }
+
+    protected function contentKey(string $component, string $driver): string
+    {
+        return $component.'|'.$driver;
+    }
+
+    /**
+     * The id of the Livewire component whose view is rendering right now,
+     * null outside a component (a plain Blade page).
+     */
+    protected function renderingComponentId(): ?string
+    {
+        // The component whose view is rendering (Livewire 3 and 4), not the
+        // component stack, which Livewire 3 does not unwind on an exception.
+        if (! method_exists(ExtendBlade::class, 'currentRendering')) {
+            return null;
+        }
+
+        $component = ExtendBlade::currentRendering();
+
+        return $component instanceof Component ? $component->getId() : null;
+    }
+
+    protected function isLivewireUpdate(): bool
+    {
+        return $this->container->bound('livewire') && Livewire::isLivewireRequest();
     }
 
     protected function name(?string $driver): string

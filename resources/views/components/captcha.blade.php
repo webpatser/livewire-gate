@@ -4,7 +4,7 @@
     $gateCaptcha = app(\Webpatser\LivewireGate\CaptchaManager::class);
 @endphp
 
-@if ($gateCaptcha->hasPassed($driver))
+@if ($gateCaptcha->showsContent($driver))
     @if ($gateCaptcha->enabled($driver))
         <template data-gate-content></template>
         @if (\Webpatser\LivewireGate\Support\Reveal::pullFocus(\Webpatser\LivewireGate\Support\PageUrl::current()))
