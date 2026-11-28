@@ -21,13 +21,19 @@ return [
     |--------------------------------------------------------------------------
     |
     | A verified check stores a pass in the session, bound to the driver that
-    | granted it. The pass expires after "pass_ttl" seconds. With
-    | "single_use" the middleware consumes the pass on the first protected
-    | request, so every submit needs a fresh check.
+    | granted it. The pass expires after "pass_ttl" seconds or once
+    | "max_uses" protected submits (middleware or requireCaptcha()) have
+    | spent it, whichever comes first. 1 is strict: every submit needs a
+    | fresh check. 0 means unlimited within "pass_ttl".
+    |
+    | "single_use" is deprecated, use "max_uses". It is only read when set
+    | to false, which still means unlimited; true defers to "max_uses".
     |
     */
 
     'pass_ttl' => (int) env('CAPTCHA_PASS_TTL', 600),
+
+    'max_uses' => (int) env('CAPTCHA_MAX_USES', 5),
 
     'single_use' => (bool) env('CAPTCHA_SINGLE_USE', true),
 

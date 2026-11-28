@@ -17,9 +17,10 @@ use Webpatser\LivewireGate\Support\Reveal;
  * "captcha" middleware for forms that never POST to a route.
  *
  * Call requireCaptcha() in the protected action, after the cheap validation
- * and before the real work. It checks and (with "single_use") spends the pass
- * exactly like the middleware does. When the action then fails while no
- * valid pass is left, the component returns to the gate: it flashes its
+ * and before the real work. It checks the pass and spends one of its uses
+ * ("max_uses") exactly like the middleware does. When the action then fails
+ * while the pass has uses left, the errors simply show on the form. When no
+ * use is left, the component returns to the gate: it flashes its
  * errors and its public input (password, token and locked properties
  * excluded) and reloads its page, where the gate carries them across the
  * check (CarriedFlash). A ValidationException thrown after requireCaptcha()
@@ -56,9 +57,9 @@ trait RequiresCaptcha
     }
 
     /**
-     * Require a valid pass for the given (or default) driver and spend it
-     * with "single_use". Without one: a validation error on "captcha" and
-     * the component returns to the gate.
+     * Require a valid pass for the given (or default) driver and spend one
+     * of its uses. Without one: a validation error on "captcha" and the
+     * component returns to the gate.
      *
      * @throws ValidationException
      */
@@ -75,8 +76,8 @@ trait RequiresCaptcha
      * Bring the gate back when no valid pass is left: flash the error bag
      * and the input, then reload the page ("navigate" or "reload", as the
      * gate that granted the pass did, or $reveal). Does nothing while the
-     * visitor still holds a valid pass (single_use off, disabled driver):
-     * the errors then simply show on the form.
+     * visitor still holds a valid pass with uses left ("max_uses" above 1 or
+     * 0, a disabled driver): the errors then simply show on the form.
      */
     protected function returnToGate(?string $reveal = null): void
     {

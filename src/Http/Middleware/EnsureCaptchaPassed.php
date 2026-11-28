@@ -9,7 +9,8 @@ use Symfony\Component\HttpFoundation\Response;
 use Webpatser\LivewireGate\CaptchaManager;
 
 /**
- * Requires a valid session pass and spends it. Without one the request is
+ * Requires a valid session pass and spends one of its uses ("max_uses").
+ * Without one the request is
  * rejected with a validation error on "captcha": a redirect back with the
  * input (password fields excluded) for forms, 422 for JSON.
  *

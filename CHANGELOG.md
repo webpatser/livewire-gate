@@ -10,14 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.1.0] - 2026-11-28
 
 ### Added
-- `Webpatser\LivewireGate\Livewire\RequiresCaptcha` trait for Livewire components whose forms submit to an action instead of a route: `requireCaptcha(?string $driver = null)` checks and (with `single_use`) spends the pass, with the same driver binding, `pass_ttl`, disabled-driver and `fake()` behaviour as the middleware.
-- The gate returns after a failed attempt: when an action fails after spending the pass (a `ValidationException`, caught by the trait, or `returnToGate()` after `addError()`), the component flashes its errors and its public input (password, token and locked properties excluded) and reloads its page; the gate carries them across the check and the remounted component gets its errors back by itself and its input through `old()`. Nothing happens while a valid pass is left.
+- `Webpatser\LivewireGate\Livewire\RequiresCaptcha` trait for Livewire components whose forms submit to an action instead of a route: `requireCaptcha(?string $driver = null)` checks the pass and spends one of its uses, with the same driver binding, `pass_ttl`, disabled-driver and `fake()` behaviour as the middleware.
+- `max_uses` config option (`CAPTCHA_MAX_USES`, default `5`): the number of protected submits (middleware or `requireCaptcha()`) one pass allows within `pass_ttl`. `1` is strict (one check per submit), `0` is unlimited within `pass_ttl`. The session pass carries a `uses` counter; passes written by 1.0.0 without one count from zero. `Captcha::maxUses()` returns the resolved limit.
+- The gate returns after a failed attempt: when an action fails after spending the last use of the pass (a `ValidationException`, caught by the trait, or `returnToGate()` after `addError()`), the component flashes its errors and its public input (password, token and locked properties excluded) and reloads its page; the gate carries them across the check and the remounted component gets its errors back by itself and its input through `old()`. Nothing happens while the pass has uses left: the errors show on the form directly.
 - `Captcha::ensurePassed(?string $driver = null)`: the one pass check behind the middleware and the trait.
 - `reveal` config option (`CAPTCHA_REVEAL`): `navigate` (default) or `reload`, a plain page load for apps that do not use Livewire navigate, with focus on the first form field through a one-shot session marker. Also as an attribute: `<x-gate::captcha reveal="reload">`. In `reload` mode nothing navigates: not the reveal, not the fallback, not the return to the gate.
 - The gate root carries `data-gate-reveal` for the page script.
 
 ### Changed
-- The `captcha` middleware calls `Captcha::ensurePassed()`; behaviour unchanged.
+- A pass now allows five protected submits instead of one: the default changed from one use to five, so a wrong password shows the form with its error directly instead of sending the visitor through the check again. Set `CAPTCHA_MAX_USES=1` (or `max_uses` to `1`) for the old one-check-per-submit behaviour.
+- `single_use` is deprecated in favour of `max_uses`. An explicit `single_use` false still means unlimited within `pass_ttl`; `single_use` true now defers to `max_uses`.
+- `Captcha::consume()` spends one use and returns true when a use was available; `Captcha::hasPassed()` is true while at least one use is left.
+- The `captcha` middleware calls `Captcha::ensurePassed()`, which spends one use of the pass.
 - The page script's reload fallback no longer fires once the page is already unloading.
 
 ## [1.0.0] - 2026-11-28

@@ -96,6 +96,7 @@ function ageOutFlash(): void
 }
 
 it('keeps errors and old input through the gate and flashes them for the revealed form', function () {
+    config()->set('livewire-gate.max_uses', 1);
     Captcha::markPassed();
 
     $this->from('/login')
@@ -128,6 +129,24 @@ it('keeps errors and old input through the gate and flashes them for the reveale
         ->toContain('<p data-test="email-error">'.CARRIED_ERROR.'</p>')
         ->toContain('<input name="email" value="'.CARRIED_EMAIL.'">')
         ->toContain('<input name="password" value="">');
+});
+
+it('shows the form with its errors directly after a failed post while the pass has uses left', function () {
+    Captcha::markPassed();
+
+    $this->from('/login')
+        ->post('/login', ['email' => CARRIED_EMAIL, 'password' => 'secret-password'])
+        ->assertRedirect('/login')
+        ->assertSessionHasErrors('email');
+
+    $form = $this->get('/login')->assertOk()->getContent();
+
+    expect($form)
+        ->toContain('data-test="login-form"')
+        ->not->toContain('data-gate-widget')
+        ->toContain('<p data-test="email-error">'.CARRIED_ERROR.'</p>')
+        ->toContain('<input name="email" value="'.CARRIED_EMAIL.'">')
+        ->and(Captcha::hasPassed())->toBeTrue();
 });
 
 it('never carries the gate error into the revealed form', function () {

@@ -106,19 +106,22 @@ class CaptchaManager extends Manager
     }
 
     /**
-     * Store a pass in the session, bound to the given (or default) driver.
+     * Store a pass in the session, bound to the given (or default) driver,
+     * with no uses spent yet.
      */
     public function markPassed(?string $driver = null): void
     {
         $this->session()->put(self::SESSION_KEY, [
             'driver' => $this->name($driver),
             'passed_at' => now()->getTimestamp(),
+            'uses' => 0,
         ]);
     }
 
     /**
      * Whether the visitor holds a valid pass for the given (or default)
-     * driver. Always true when that driver is disabled.
+     * driver with at least one use left. Always true when that driver is
+     * disabled.
      */
     public function hasPassed(?string $driver = null): bool
     {
@@ -137,8 +140,9 @@ class CaptchaManager extends Manager
         }
 
         $age = now()->getTimestamp() - (int) ($pass['passed_at'] ?? 0);
+        $maxUses = $this->maxUses();
 
-        if ($age < 0 || $age > $this->passTtl()) {
+        if ($age < 0 || $age > $this->passTtl() || ($maxUses > 0 && $this->usesSpent($pass) >= $maxUses)) {
             $this->forget();
 
             return false;
@@ -148,7 +152,8 @@ class CaptchaManager extends Manager
     }
 
     /**
-     * Check the pass and, with "single_use", spend it.
+     * Spend one use of the pass: true when a use was available. The pass is
+     * removed once its last use is spent.
      */
     public function consume(?string $driver = null): bool
     {
@@ -158,17 +163,50 @@ class CaptchaManager extends Manager
             return false;
         }
 
-        if ($this->enabled($name) && $this->config->get('livewire-gate.single_use', true)) {
+        if (! $this->enabled($name)) {
+            return true;
+        }
+
+        $maxUses = $this->maxUses();
+
+        if ($maxUses === 0) {
+            return true;
+        }
+
+        $pass = (array) $this->session()->get(self::SESSION_KEY);
+        $uses = $this->usesSpent($pass) + 1;
+
+        if ($uses >= $maxUses) {
             $this->forget();
+        } else {
+            $this->session()->put(self::SESSION_KEY, array_merge($pass, ['uses' => $uses]));
         }
 
         return true;
     }
 
     /**
-     * Require a valid pass and spend it (with "single_use"), or throw a
-     * validation error on "captcha". The one check behind the middleware and
-     * the RequiresCaptcha component trait.
+     * The number of protected submits one pass allows within "pass_ttl", 0
+     * for unlimited. The one place that resolves "max_uses" and the
+     * deprecated "single_use": an explicit "single_use" false means
+     * unlimited, otherwise "max_uses" (default 5) applies. A negative value
+     * counts as 1, so a broken config fails closed.
+     */
+    public function maxUses(): int
+    {
+        if (! $this->config->get('livewire-gate.single_use', true)) {
+            return 0;
+        }
+
+        $maxUses = (int) $this->config->get('livewire-gate.max_uses', 5);
+
+        return $maxUses < 0 ? 1 : $maxUses;
+    }
+
+    /**
+     * Require a valid pass and spend one use of it, or throw a validation
+     * error on "captcha". The one check behind the middleware and the
+     * RequiresCaptcha component trait.
      *
      * @throws ValidationException
      */
@@ -255,6 +293,17 @@ class CaptchaManager extends Manager
     protected function callCustomCreator($driver): mixed
     {
         return $this->customCreators[$driver]($this->container, $this->configFor($driver), $driver);
+    }
+
+    /**
+     * The uses spent on a pass. A pass without a counter (written by 1.0.0)
+     * counts from zero.
+     *
+     * @param  array<array-key, mixed>  $pass
+     */
+    protected function usesSpent(array $pass): int
+    {
+        return max(0, (int) ($pass['uses'] ?? 0));
     }
 
     protected function name(?string $driver): string

@@ -7,6 +7,7 @@ use Webpatser\LivewireGate\Http\Middleware\EnsureCaptchaPassed;
 it('merges the config', function () {
     expect(config('livewire-gate.default'))->toBe('turnstile')
         ->and(config('livewire-gate.pass_ttl'))->toBe(600)
+        ->and(config('livewire-gate.max_uses'))->toBe(5)
         ->and(config('livewire-gate.single_use'))->toBeTrue()
         ->and(config('livewire-gate.timeout'))->toBe(5)
         ->and(config('livewire-gate.rate_limit'))->toBe(10)

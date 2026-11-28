@@ -16,6 +16,8 @@ use Webpatser\LivewireGate\CaptchaManager;
  * @method static void markPassed(?string $driver = null)
  * @method static bool hasPassed(?string $driver = null)
  * @method static bool consume(?string $driver = null)
+ * @method static void ensurePassed(?string $driver = null)
+ * @method static int maxUses()
  * @method static void forget()
  * @method static int passTtl()
  * @method static array<string, mixed> configFor(string $driver)

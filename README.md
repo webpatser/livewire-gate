@@ -12,7 +12,7 @@ Most captcha packages add a field to your form and validate it on submit. Livewi
 
 - **A gate, not a field.** `<x-gate::captcha>` wraps your form. Until the check is verified server side, the protected markup is not in the HTML at all: bots scraping the page never see the form, its fields or its action.
 - **Automatic reveal.** The moment the provider hands over a token, the gate verifies it and swaps the page to the real form. No "Continue" button, no click, no blank flash; focus lands on the first form field.
-- **Enforced on submit.** A single-use session pass, bound to the driver that granted it, is spent by the `captcha` middleware on the routes you protect. Posting the form directly without passing the gate gets a validation error.
+- **Enforced on submit.** A session pass, bound to the driver that granted it and good for a limited number of protected submits (`max_uses`, five by default), is spent by the `captcha` middleware on the routes you protect. Posting the form directly without passing the gate gets a validation error.
 - **Works around any form.** Plain Blade forms posting to Fortify or a controller, and Livewire components alike: the `RequiresCaptcha` trait enforces the pass inside component actions.
 - **No Alpine, strict CSP friendly.** One vanilla script tag with an optional nonce, delegated `data-gate-*` hooks, compatible with Livewire `csp_safe`.
 - **Fail closed.** A timeout, a connection error or an unexpected provider response never grants a pass. Verify attempts are rate limited per IP.
@@ -123,13 +123,13 @@ Only the POST routes need it; the GET pages render the gate.
 
 ### Errors and old input survive the gate
 
-With `single_use` a failed POST (a wrong password, a validation error) redirects back to a page that shows the gate again, not the form, so its flashed errors and old input would age out before the form returns. The gate keeps them: on mount it copies the flashed errors and old input into the session (server side only, never into the component snapshot or the HTML), and right before the reveal it flashes them again, so the revealed form shows the same errors and `old()` values it would have shown without the gate. The copy belongs to the page it was taken on, lives no longer than `pass_ttl` and is dropped by `Captcha::forget()`. Password fields are never carried, and neither is the gate's own `captcha` error: after a successful check, "Please complete the security check first" would be stale.
+While the pass has uses left, a failed POST (a wrong password, a validation error) redirects back to the form with its errors, as without the gate. When that POST spent the last use, it redirects back to a page that shows the gate again, not the form, so its flashed errors and old input would age out before the form returns. The gate keeps them: on mount it copies the flashed errors and old input into the session (server side only, never into the component snapshot or the HTML), and right before the reveal it flashes them again, so the revealed form shows the same errors and `old()` values it would have shown without the gate. The copy belongs to the page it was taken on, lives no longer than `pass_ttl` and is dropped by `Captcha::forget()`. Password fields are never carried, and neither is the gate's own `captcha` error: after a successful check, "Please complete the security check first" would be stale.
 
-Without a valid pass the middleware throws a validation error on the key `captcha` (redirect back with input for forms, 422 for JSON requests). With `single_use` (default) the pass is spent on the first protected request, so a failed login shows the gate again. `captcha:hcaptcha` checks a pass from another driver.
+Without a valid pass the middleware throws a validation error on the key `captcha` (redirect back with input for forms, 422 for JSON requests). Every protected request spends one use of the pass; once `max_uses` requests have spent it (or `pass_ttl` has passed) the gate returns. With `max_uses` set to `1` every protected request needs a fresh check, so a failed login shows the gate again. `captcha:hcaptcha` checks a pass from another driver.
 
 ## Livewire components
 
-A Livewire form submits to a component action, not to a route, so the middleware cannot see it. Use the `RequiresCaptcha` trait instead; it runs the same pass check as the middleware (`Captcha::ensurePassed()`: same driver binding, `pass_ttl`, `single_use`, disabled drivers and `fake()`).
+A Livewire form submits to a component action, not to a route, so the middleware cannot see it. Use the `RequiresCaptcha` trait instead; it runs the same pass check as the middleware (`Captcha::ensurePassed()`: same driver binding, `pass_ttl`, `max_uses`, disabled drivers and `fake()`).
 
 ```php
 use Illuminate\Support\Facades\Auth;
@@ -196,15 +196,15 @@ The API, all on the component:
 
 | Method | What it does |
 |---|---|
-| `requireCaptcha(?string $driver = null): void` | Checks the pass for the default (or named) driver and spends it with `single_use`. Without one: a validation error on `captcha` and the gate returns. |
-| `returnToGate(?string $reveal = null): void` | Brings the gate back when no valid pass is left. Call it after `addError()` in an action that reports failure without throwing. Does nothing while the visitor still holds a valid pass. |
+| `requireCaptcha(?string $driver = null): void` | Checks the pass for the default (or named) driver and spends one of its uses. Without one: a validation error on `captcha` and the gate returns. |
+| `returnToGate(?string $reveal = null): void` | Brings the gate back when no use of the pass is left. Call it after `addError()` in an action that reports failure without throwing. Does nothing while the pass still has uses left. |
 | `captchaOldInput(): array` | The input flashed for `old()`. Override it to choose the fields yourself. |
 
 Call `requireCaptcha()` after the cheap validation and before the real work: a failed `validate()` before it keeps the pass, so the visitor fixes a typo without a new check.
 
 ### The gate returns after a failed attempt
 
-With `single_use` a failed attempt (a wrong password) has spent the pass while the form is still on screen. The component then returns to the gate:
+While the pass has uses left, a failed attempt (a wrong password) simply shows its errors on the form. When the attempt spent the last use, the form is still on screen without a pass behind it, and the component returns to the gate:
 
 1. A `ValidationException` thrown after `requireCaptcha()` (its own `captcha` error included) is caught by the trait. After `addError()`, call `$this->returnToGate()` yourself.
 2. The component flashes its error bag and its public properties as old input, and redirects to its own page (the URL it was mounted on, query string included, locked against tampering), with navigate or a plain page load as the `reveal` mode of the gate that granted the pass says.
@@ -213,7 +213,7 @@ With `single_use` a failed attempt (a wrong password) has spent the pass while t
 
 Password fields, token fields (any property name containing `password` or `token`, at any depth), `#[Locked]` properties and values that are not plain data are never flashed. Livewire Form objects are flashed as arrays, so `old('form.email')` works.
 
-While the visitor still holds a valid pass (`single_use` off, a disabled driver) nothing returns: the errors simply show on the form, as without the gate.
+While the visitor still holds a valid pass with uses left (or the driver is disabled) nothing returns: the errors simply show on the form, as without the gate.
 
 ### Multi-step components
 
@@ -229,12 +229,17 @@ The trait only acts in the actions that call `requireCaptcha()`, so steps that a
 @endif
 ```
 
-After a successful submit the pass is spent and the next steps render outside the gate. If the component later goes back to the protected step (a "start over" action), call `$this->returnToGate()` there: the gate needs a page load to start, it cannot boot inside a Livewire morph on a page that never loaded its script.
+After a successful submit one use of the pass is spent and the next steps render outside the gate. If the component later goes back to the protected step (a "start over" action), call `$this->returnToGate()` there: the gate needs a page load to start, it cannot boot inside a Livewire morph on a page that never loaded its script.
 
-### Choosing `single_use`
+### Choosing `max_uses`
 
-- `true` (default): every protected submit needs a fresh check. Strongest against scripted retries; a wrong password costs one automatic round trip through the gate (normally invisible with managed or invisible widgets).
-- `false`: a pass covers every protected submit until `pass_ttl` runs out. The form stays on screen after a failed attempt and nothing bounces, but a visitor who passed once can retry freely for `pass_ttl` seconds, so keep your own rate limiting (Fortify's login throttle, `RateLimiter`) in place.
+`max_uses` (`CAPTCHA_MAX_USES`) is the number of protected submits one pass allows within `pass_ttl`. A higher number lets a visitor fix a wrong password without sitting through the check again, at the cost of more attempts per solved check; a lower number costs the visitor more checks and a bot more solves. Either way the app's own login throttle (Fortify's, `RateLimiter`) still applies, so keep it in place.
+
+- `5` (default): up to five protected submits per check; the gate returns after the fifth or once `pass_ttl` runs out.
+- `1`: strict, every protected submit needs a fresh check (the 1.0.0 behaviour). A wrong password costs one automatic round trip through the gate.
+- `0`: unlimited submits until `pass_ttl` runs out.
+
+`single_use` (`CAPTCHA_SINGLE_USE`) is deprecated in favour of `max_uses`. It is still honoured when set to `false`, which means unlimited like `max_uses` `0`; `true` defers to `max_uses`.
 
 ## Validation rule
 
@@ -259,7 +264,7 @@ $request->validate([
 | Friendly Captcha | `friendlycaptcha` | `FRIENDLY_CAPTCHA_SITE_KEY`, `FRIENDLY_CAPTCHA_API_KEY` | `FRIENDLY_CAPTCHA_ENDPOINT` (`global` or `eu`), `FRIENDLY_CAPTCHA_START` (`auto`, `focus`, `none`) |
 | Altcha | `altcha` | `ALTCHA_HMAC_KEY` | self-hosted proof of work: the package serves the challenge and verifies locally, no third-party request. `ALTCHA_COMPLEXITY` (100000), `ALTCHA_EXPIRY` (1200 seconds), `ALTCHA_CHALLENGE_PATH`, `ALTCHA_CHALLENGE_THROTTLE` (`30,1`: challenge requests per IP, "requests,minutes"), `ALTCHA_SCRIPT_URL`, `ALTCHA_CACHE_STORE` (cache store for replay protection of used solutions, the default store when empty; use a shared store when you run several servers) |
 
-Shared settings: `CAPTCHA_PASS_TTL` (600 seconds), `CAPTCHA_SINGLE_USE` (true), `CAPTCHA_REVEAL` (`navigate` or `reload`), `CAPTCHA_TIMEOUT` (5 seconds), `CAPTCHA_RATE_LIMIT` (10 verify attempts per IP per minute, 0 disables it), `CAPTCHA_SEND_IP`, `CAPTCHA_THEME` (`auto`, `light`, `dark`; `auto` follows `prefers-color-scheme` for providers without an auto theme), `CAPTCHA_SIZE`, `CAPTCHA_LANGUAGE` (defaults to the app locale).
+Shared settings: `CAPTCHA_PASS_TTL` (600 seconds), `CAPTCHA_MAX_USES` (5 protected submits per pass, `1` strict, `0` unlimited within the lifetime), `CAPTCHA_SINGLE_USE` (deprecated, see [Choosing `max_uses`](#choosing-max_uses)), `CAPTCHA_REVEAL` (`navigate` or `reload`), `CAPTCHA_TIMEOUT` (5 seconds), `CAPTCHA_RATE_LIMIT` (10 verify attempts per IP per minute, 0 disables it), `CAPTCHA_SEND_IP`, `CAPTCHA_THEME` (`auto`, `light`, `dark`; `auto` follows `prefers-color-scheme` for providers without an auto theme), `CAPTCHA_SIZE`, `CAPTCHA_LANGUAGE` (defaults to the app locale).
 
 Turnstile is the provider exercised live so far; hCaptcha, reCAPTCHA, Friendly Captcha and Altcha are covered by the test suite and written against their current documentation.
 

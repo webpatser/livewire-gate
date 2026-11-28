@@ -26,12 +26,38 @@ it('answers json requests without a pass with 422', function () {
         ->assertJsonValidationErrors('captcha');
 });
 
-it('lets a request with a valid pass through and spends the pass', function () {
+it('lets a request with a valid pass through and spends the pass with max_uses 1', function () {
+    config()->set('livewire-gate.max_uses', 1);
     Captcha::markPassed();
 
     $this->post('/protected')->assertOk()->assertSee('protected content');
 
     expect(session()->has(CaptchaManager::SESSION_KEY))->toBeFalse();
+
+    $this->from('/login')->post('/protected')->assertRedirect('/login')->assertSessionHasErrors('captcha');
+});
+
+it('lets five protected requests through by default and rejects the sixth', function () {
+    Captcha::markPassed();
+
+    foreach (range(1, 5) as $request) {
+        $this->post('/protected')->assertOk()->assertSee('protected content');
+    }
+
+    $this->from('/login')->post('/protected')->assertRedirect('/login')->assertSessionHasErrors('captcha');
+
+    expect(session()->has(CaptchaManager::SESSION_KEY))->toBeFalse();
+});
+
+it('lets every request through within the lifetime with max_uses 0', function () {
+    config()->set('livewire-gate.max_uses', 0);
+    Captcha::markPassed();
+
+    foreach (range(1, 8) as $request) {
+        $this->post('/protected')->assertOk();
+    }
+
+    $this->travel(601)->seconds();
 
     $this->from('/login')->post('/protected')->assertRedirect('/login')->assertSessionHasErrors('captcha');
 });
