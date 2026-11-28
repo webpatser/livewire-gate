@@ -8,14 +8,16 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Livewire\Livewire;
 use Webpatser\LivewireGate\CaptchaManager;
 use Webpatser\LivewireGate\Support\Messages;
+use Webpatser\LivewireGate\Support\PageUrl;
+use Webpatser\LivewireGate\Support\Reveal;
 
 /**
  * The captcha gate: renders the provider widget, verifies the token the
  * page script hands over, stores the session pass and swaps the page to
- * the same URL (Livewire navigate) so the protected slot renders. Flashed
+ * the same URL (Livewire navigate, or a plain page load with the "reload"
+ * reveal mode) so the protected slot renders. Flashed
  * errors and old input are carried across in the session (Support\CarriedFlash).
  */
 class GateCaptcha extends Component
@@ -37,13 +39,22 @@ class GateCaptcha extends Component
     #[Locked]
     public string $url = '';
 
+    /**
+     * "navigate" or "reload"; null follows the "reveal" config.
+     */
+    #[Locked]
+    public ?string $reveal = null;
+
     public ?string $error = null;
 
     protected static ?string $script = null;
 
-    public function mount(?string $driver = null): void
+    protected static ?string $focusScript = null;
+
+    public function mount(?string $driver = null, ?string $reveal = null): void
     {
         $this->driver = filled($driver) ? $driver : null;
+        $this->reveal = filled($reveal) ? $reveal : null;
         $this->url = $this->currentUrl();
 
         // Livewire seeds a component's error bag from the errors shared with
@@ -120,6 +131,7 @@ class GateCaptcha extends Component
         return view('gate::livewire.captcha', [
             'widget' => $driver->widget(),
             'invisible' => $driver->invisible(),
+            'revealMode' => Reveal::mode($this->reveal),
             'nonce' => static::nonce(),
             'script' => static::script(),
             'messages' => [
@@ -158,14 +170,36 @@ class GateCaptcha extends Component
     }
 
     /**
+     * The small script a page revealed by a reload runs once to focus the
+     * first form field.
+     */
+    public static function focusScript(): string
+    {
+        return static::$focusScript ??= (string) file_get_contents(__DIR__.'/../../resources/js/livewire-gate-focus.js');
+    }
+
+    /**
      * Swap to the gated page. Errors and old input the gate held back are
-     * flashed again first, so the revealed form shows them.
+     * flashed again first, so the revealed form shows them. "navigate"
+     * swaps with Livewire navigate; "reload" is a plain page load that
+     * focuses the first form field once.
      */
     protected function reveal(): void
     {
         $url = $this->url !== '' ? $this->url : $this->currentUrl();
+        $mode = Reveal::mode($this->reveal);
 
         $this->captcha()->carriedFlash()->restore($url);
+
+        Reveal::remember($mode);
+
+        if ($mode === Reveal::RELOAD) {
+            Reveal::flashFocus($url);
+
+            $this->redirect($url);
+
+            return;
+        }
 
         $this->redirect($url, navigate: true);
     }
@@ -187,17 +221,6 @@ class GateCaptcha extends Component
      */
     protected function currentUrl(): string
     {
-        if (! Livewire::isLivewireRequest()) {
-            return url()->full();
-        }
-
-        $referer = (string) request()->headers->get('referer', '');
-        $host = parse_url($referer, PHP_URL_HOST);
-
-        if ($referer !== '' && $host === request()->getHost()) {
-            return $referer;
-        }
-
-        return Livewire::originalUrl();
+        return PageUrl::current();
     }
 }

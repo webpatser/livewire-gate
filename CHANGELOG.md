@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-28
+
+### Added
+- `Webpatser\LivewireGate\Livewire\RequiresCaptcha` trait for Livewire components whose forms submit to an action instead of a route: `requireCaptcha(?string $driver = null)` checks and (with `single_use`) spends the pass, with the same driver binding, `pass_ttl`, disabled-driver and `fake()` behaviour as the middleware.
+- The gate returns after a failed attempt: when an action fails after spending the pass (a `ValidationException`, caught by the trait, or `returnToGate()` after `addError()`), the component flashes its errors and its public input (password, token and locked properties excluded) and reloads its page; the gate carries them across the check and the remounted component gets its errors back by itself and its input through `old()`. Nothing happens while a valid pass is left.
+- `Captcha::ensurePassed(?string $driver = null)`: the one pass check behind the middleware and the trait.
+- `reveal` config option (`CAPTCHA_REVEAL`): `navigate` (default) or `reload`, a plain page load for apps that do not use Livewire navigate, with focus on the first form field through a one-shot session marker. Also as an attribute: `<x-gate::captcha reveal="reload">`. In `reload` mode nothing navigates: not the reveal, not the fallback, not the return to the gate.
+- The gate root carries `data-gate-reveal` for the page script.
+
+### Changed
+- The `captcha` middleware calls `Captcha::ensurePassed()`; behaviour unchanged.
+- The page script's reload fallback no longer fires once the page is already unloading.
+
 ## [1.0.0] - 2026-11-28
 
 ### Added
@@ -24,5 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Errors and old input survive the gate: when a protected POST fails and redirects back, the flashed errors and old input are kept server side in the session (never in the component snapshot or the HTML), bound to the page, limited to `pass_ttl` and dropped by `Captcha::forget()`, then flashed again right before the reveal, so the revealed form shows them. Password fields and the package's own `captcha` error are never carried.
 - Translations in seven locales: `de`, `en`, `es`, `fr`, `it`, `nl` and `pt`, publishable config, views and language files (`gate-config`, `gate-views`, `gate-lang`).
 
-[Unreleased]: https://github.com/webpatser/livewire-gate/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/webpatser/livewire-gate/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/webpatser/livewire-gate/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/webpatser/livewire-gate/releases/tag/v1.0.0

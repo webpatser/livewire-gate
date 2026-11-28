@@ -5,6 +5,7 @@ namespace Webpatser\LivewireGate;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Manager;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Webpatser\LivewireGate\Contracts\Driver;
 use Webpatser\LivewireGate\Drivers\AltchaDriver;
@@ -14,6 +15,7 @@ use Webpatser\LivewireGate\Drivers\HCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\ReCaptchaDriver;
 use Webpatser\LivewireGate\Drivers\TurnstileDriver;
 use Webpatser\LivewireGate\Support\CarriedFlash;
+use Webpatser\LivewireGate\Support\Messages;
 
 /**
  * Resolves captcha drivers and keeps the session pass.
@@ -161,6 +163,22 @@ class CaptchaManager extends Manager
         }
 
         return true;
+    }
+
+    /**
+     * Require a valid pass and spend it (with "single_use"), or throw a
+     * validation error on "captcha". The one check behind the middleware and
+     * the RequiresCaptcha component trait.
+     *
+     * @throws ValidationException
+     */
+    public function ensurePassed(?string $driver = null): void
+    {
+        if (! $this->consume($driver)) {
+            throw ValidationException::withMessages([
+                CarriedFlash::GATE_ERROR => Messages::required(),
+            ]);
+        }
     }
 
     /**

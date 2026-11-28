@@ -13,7 +13,7 @@ Most captcha packages add a field to your form and validate it on submit. Livewi
 - **A gate, not a field.** `<x-gate::captcha>` wraps your form. Until the check is verified server side, the protected markup is not in the HTML at all: bots scraping the page never see the form, its fields or its action.
 - **Automatic reveal.** The moment the provider hands over a token, the gate verifies it and swaps the page to the real form. No "Continue" button, no click, no blank flash; focus lands on the first form field.
 - **Enforced on submit.** A single-use session pass, bound to the driver that granted it, is spent by the `captcha` middleware on the routes you protect. Posting the form directly without passing the gate gets a validation error.
-- **Works around any form.** Plain Blade forms posting to Fortify or a controller, and Livewire components alike.
+- **Works around any form.** Plain Blade forms posting to Fortify or a controller, and Livewire components alike: the `RequiresCaptcha` trait enforces the pass inside component actions.
 - **No Alpine, strict CSP friendly.** One vanilla script tag with an optional nonce, delegated `data-gate-*` hooks, compatible with Livewire `csp_safe`.
 - **Fail closed.** A timeout, a connection error or an unexpected provider response never grants a pass. Verify attempts are rate limited per IP.
 - **One API, five providers.** Cloudflare Turnstile, hCaptcha, Google reCAPTCHA (v2 checkbox and v3 score), Friendly Captcha and self-hosted Altcha, plus your own drivers.
@@ -69,6 +69,7 @@ Wrap the form:
 - Without a valid pass the wrapper renders the `gate-captcha` Livewire component and never the slot.
 - With a valid pass (or a disabled driver) it renders the slot only.
 - `driver` picks another driver than the default: `<x-gate::captcha driver="hcaptcha">`.
+- `reveal` picks how the form appears after the check: `<x-gate::captcha reveal="reload">` (see [Reveal mode](#reveal-mode-navigate-or-reload)).
 - A `captcha` validation error (from the middleware) is shown above the gate.
 
 The gate markup uses plain class names (`gate`, `gate__prompt`, `gate__widget`, `gate__status`, `gate__error`, `gate__error-message`, `gate__retry`, `gate__notice`, `gate__noscript`) and no Tailwind or Flux, so every site can restyle it in its own CSS or in the published views. Keep the `data-gate-*` attributes and the `wire:ignore` on the widget container when you edit them.
@@ -81,7 +82,19 @@ The gate markup uses plain class names (`gate`, `gate__prompt`, `gate__widget`, 
 4. It redirects to the current full URL, query string included, with Livewire navigate. Livewire fetches the page and swaps the body in one step, so the gate stays visible with a "Loading the form" status until the form replaces it. A same-URL navigate is not a no-op in Livewire: it fetches and swaps like any other navigation.
 5. After the swap the first form field after the gate gets focus.
 
-If the navigation never starts (no Livewire navigate available), the script falls back to a full reload after three seconds. When a check fails, expires or the provider reports an error, the gate shows a message and a "Try again" button, the only button in the gate. Messages go to an accessible status region (`role="status"`, `aria-live="polite"`), and a `<noscript>` message explains that JavaScript is needed.
+If the navigation never starts (no Livewire navigate available), the script falls back to a full reload after three seconds.
+
+### Reveal mode: `navigate` or `reload`
+
+Apps that do not use Livewire navigate set `reveal` to `reload`, in `config/livewire-gate.php` (`CAPTCHA_REVEAL=reload`) or per gate:
+
+```blade
+<x-gate::captcha reveal="reload">
+    ...
+</x-gate::captcha>
+```
+
+With `reload` the gate reveals the form with a plain page load of the same URL instead of a navigate swap, and nothing in the package navigates: not the reveal, not the fallback (a `location.reload()`), not a component's return to the gate. Focus still lands on the first form field: the reveal flashes a one-shot marker in the session, and the revealed page renders a small script (with the nonce) that focuses the field once. There is no blank flash beyond a normal page load. The attribute wins over the config; an unknown value falls back to the config, then to `navigate`. When a check fails, expires or the provider reports an error, the gate shows a message and a "Try again" button, the only button in the gate. Messages go to an accessible status region (`role="status"`, `aria-live="polite"`), and a `<noscript>` message explains that JavaScript is needed.
 
 ## Middleware
 
@@ -114,6 +127,115 @@ With `single_use` a failed POST (a wrong password, a validation error) redirects
 
 Without a valid pass the middleware throws a validation error on the key `captcha` (redirect back with input for forms, 422 for JSON requests). With `single_use` (default) the pass is spent on the first protected request, so a failed login shows the gate again. `captcha:hcaptcha` checks a pass from another driver.
 
+## Livewire components
+
+A Livewire form submits to a component action, not to a route, so the middleware cannot see it. Use the `RequiresCaptcha` trait instead; it runs the same pass check as the middleware (`Captcha::ensurePassed()`: same driver binding, `pass_ttl`, `single_use`, disabled drivers and `fake()`).
+
+```php
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
+use Livewire\Component;
+use Webpatser\LivewireGate\Livewire\RequiresCaptcha;
+
+class Login extends Component
+{
+    use RequiresCaptcha;
+
+    public string $email = '';
+
+    public string $password = '';
+
+    public bool $remember = false;
+
+    public function mount(): void
+    {
+        // After a failed attempt the gate returns; the input comes back through old().
+        $this->email = (string) old('email', '');
+        $this->remember = (bool) old('remember', false);
+    }
+
+    public function submit(): void
+    {
+        $this->validate([
+            'email' => ['required', 'string', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $this->requireCaptcha();
+
+        if (! Auth::attempt(['email' => $this->email, 'password' => $this->password], $this->remember)) {
+            throw ValidationException::withMessages(['email' => __('auth.failed')]);
+        }
+
+        session()->regenerate();
+
+        $this->redirectIntended(route('dashboard'));
+    }
+
+    public function render()
+    {
+        return view('livewire.login');
+    }
+}
+```
+
+```blade
+<div>
+    <x-gate::captcha>
+        <form wire:submit="submit">
+            <input type="email" wire:model="email">
+            @error('email') <p>{{ $message }}</p> @enderror
+            <input type="password" wire:model="password">
+            <button type="submit">Log in</button>
+        </form>
+    </x-gate::captcha>
+</div>
+```
+
+The API, all on the component:
+
+| Method | What it does |
+|---|---|
+| `requireCaptcha(?string $driver = null): void` | Checks the pass for the default (or named) driver and spends it with `single_use`. Without one: a validation error on `captcha` and the gate returns. |
+| `returnToGate(?string $reveal = null): void` | Brings the gate back when no valid pass is left. Call it after `addError()` in an action that reports failure without throwing. Does nothing while the visitor still holds a valid pass. |
+| `captchaOldInput(): array` | The input flashed for `old()`. Override it to choose the fields yourself. |
+
+Call `requireCaptcha()` after the cheap validation and before the real work: a failed `validate()` before it keeps the pass, so the visitor fixes a typo without a new check.
+
+### The gate returns after a failed attempt
+
+With `single_use` a failed attempt (a wrong password) has spent the pass while the form is still on screen. The component then returns to the gate:
+
+1. A `ValidationException` thrown after `requireCaptcha()` (its own `captcha` error included) is caught by the trait. After `addError()`, call `$this->returnToGate()` yourself.
+2. The component flashes its error bag and its public properties as old input, and redirects to its own page (the URL it was mounted on, query string included, locked against tampering), with navigate or a plain page load as the `reveal` mode of the gate that granted the pass says.
+3. The page renders the gate, which carries the errors and input across the check (server side, never in its snapshot or the HTML), passes by itself and reveals the form.
+4. The component mounts again. Livewire fills its error bag from the flashed errors by itself, so the error message is back. The input comes back through `old()` in `mount()`, as in the example: restoring arbitrary component state automatically is not sound (locked properties, step state, values your `mount()` computes), so you choose which fields return.
+
+Password fields, token fields (any property name containing `password` or `token`, at any depth), `#[Locked]` properties and values that are not plain data are never flashed. Livewire Form objects are flashed as arrays, so `old('form.email')` works.
+
+While the visitor still holds a valid pass (`single_use` off, a disabled driver) nothing returns: the errors simply show on the form, as without the gate.
+
+### Multi-step components
+
+The trait only acts in the actions that call `requireCaptcha()`, so steps that are not the protected submit never touch the pass. Wrap only the step that holds the protected form:
+
+```blade
+@if ($step === 1)
+    <x-gate::captcha>
+        <form wire:submit="submitLogin">...</form>
+    </x-gate::captcha>
+@else
+    {{-- code entry, two-factor, nickname: no gate --}}
+@endif
+```
+
+After a successful submit the pass is spent and the next steps render outside the gate. If the component later goes back to the protected step (a "start over" action), call `$this->returnToGate()` there: the gate needs a page load to start, it cannot boot inside a Livewire morph on a page that never loaded its script.
+
+### Choosing `single_use`
+
+- `true` (default): every protected submit needs a fresh check. Strongest against scripted retries; a wrong password costs one automatic round trip through the gate (normally invisible with managed or invisible widgets).
+- `false`: a pass covers every protected submit until `pass_ttl` runs out. The form stays on screen after a failed attempt and nothing bounces, but a visitor who passed once can retry freely for `pass_ttl` seconds, so keep your own rate limiting (Fortify's login throttle, `RateLimiter`) in place.
+
 ## Validation rule
 
 For the classic "token in the form" flow without the gate:
@@ -137,7 +259,7 @@ $request->validate([
 | Friendly Captcha | `friendlycaptcha` | `FRIENDLY_CAPTCHA_SITE_KEY`, `FRIENDLY_CAPTCHA_API_KEY` | `FRIENDLY_CAPTCHA_ENDPOINT` (`global` or `eu`), `FRIENDLY_CAPTCHA_START` (`auto`, `focus`, `none`) |
 | Altcha | `altcha` | `ALTCHA_HMAC_KEY` | self-hosted proof of work: the package serves the challenge and verifies locally, no third-party request. `ALTCHA_COMPLEXITY` (100000), `ALTCHA_EXPIRY` (1200 seconds), `ALTCHA_CHALLENGE_PATH`, `ALTCHA_CHALLENGE_THROTTLE` (`30,1`: challenge requests per IP, "requests,minutes"), `ALTCHA_SCRIPT_URL`, `ALTCHA_CACHE_STORE` (cache store for replay protection of used solutions, the default store when empty; use a shared store when you run several servers) |
 
-Shared settings: `CAPTCHA_PASS_TTL` (600 seconds), `CAPTCHA_SINGLE_USE` (true), `CAPTCHA_TIMEOUT` (5 seconds), `CAPTCHA_RATE_LIMIT` (10 verify attempts per IP per minute, 0 disables it), `CAPTCHA_SEND_IP`, `CAPTCHA_THEME` (`auto`, `light`, `dark`; `auto` follows `prefers-color-scheme` for providers without an auto theme), `CAPTCHA_SIZE`, `CAPTCHA_LANGUAGE` (defaults to the app locale).
+Shared settings: `CAPTCHA_PASS_TTL` (600 seconds), `CAPTCHA_SINGLE_USE` (true), `CAPTCHA_REVEAL` (`navigate` or `reload`), `CAPTCHA_TIMEOUT` (5 seconds), `CAPTCHA_RATE_LIMIT` (10 verify attempts per IP per minute, 0 disables it), `CAPTCHA_SEND_IP`, `CAPTCHA_THEME` (`auto`, `light`, `dark`; `auto` follows `prefers-color-scheme` for providers without an auto theme), `CAPTCHA_SIZE`, `CAPTCHA_LANGUAGE` (defaults to the app locale).
 
 Turnstile is the provider exercised live so far; hCaptcha, reCAPTCHA, Friendly Captcha and Altcha are covered by the test suite and written against their current documentation.
 

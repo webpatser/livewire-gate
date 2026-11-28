@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 use Webpatser\LivewireGate\CaptchaManager;
 use Webpatser\LivewireGate\Drivers\HCaptchaDriver;
@@ -55,6 +56,46 @@ function useDriver(string $driver, array $overrides = []): void
     ));
 
     app(CaptchaManager::class)->forgetDrivers();
+}
+
+/**
+ * The snapshot of the named Livewire component on a rendered page.
+ */
+function livewireSnapshotFrom(TestResponse $page, string $name): string
+{
+    preg_match_all('/wire:snapshot="([^"]+)"/', (string) $page->getContent(), $matches);
+
+    foreach ($matches[1] as $encoded) {
+        $snapshot = html_entity_decode($encoded, ENT_QUOTES);
+
+        if ((json_decode($snapshot, true)['memo']['name'] ?? null) === $name) {
+            return $snapshot;
+        }
+    }
+
+    throw new RuntimeException("No {$name} snapshot on the page.");
+}
+
+/**
+ * Call a method on a component of a rendered page through the real Livewire
+ * update endpoint, the way the browser does.
+ *
+ * @param  array<string, mixed>  $updates
+ * @param  list<mixed>  $params
+ */
+function livewireCall(TestResponse $page, string $name, string $method, array $params = [], array $updates = []): TestResponse
+{
+    $response = test()->withHeader('X-Livewire', 'true')->postJson(app('livewire')->getUpdateUri(), [
+        'components' => [[
+            'snapshot' => livewireSnapshotFrom($page, $name),
+            'updates' => $updates,
+            'calls' => [['method' => $method, 'params' => $params, 'metadata' => []]],
+        ]],
+    ]);
+
+    test()->flushHeaders();
+
+    return $response;
 }
 
 /**

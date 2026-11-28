@@ -6,7 +6,8 @@
  * is a [data-gate] element rendered by the gate-captcha Livewire component.
  * A small adapter per driver renders the provider widget; the token goes to
  * the component with Livewire.find(id).call('verify', token), which swaps
- * the page to the same URL with Livewire navigate on a pass.
+ * the page to the same URL on a pass: with Livewire navigate, or with a
+ * plain page load when the gate has data-gate-reveal="reload".
  *
  * Custom drivers: window.LivewireGate.register('name', function (ctx) {...})
  * from a 'livewire-gate:init' listener (or any time later).
@@ -28,6 +29,7 @@
     var counter = 0;
     var revealing = false;
     var navigationStarted = false;
+    var unloading = false;
     var currentScript = document.currentScript;
     var nonce = currentScript ? currentScript.nonce || currentScript.getAttribute('nonce') || '' : '';
 
@@ -502,9 +504,15 @@
 
             setStatus(instance, instance.messages.passed);
 
-            // Livewire navigate swaps the page; reload only if it never starts.
+            // The server answers with the reveal: a Livewire navigate swap
+            // ("navigate") or a plain page load ("reload"). Reload only if
+            // neither starts; never navigate in "reload" mode.
             setTimeout(function () {
-                if (revealing && !navigationStarted) {
+                if (!revealing || unloading) {
+                    return;
+                }
+
+                if (instance.reveal === 'reload' || !navigationStarted) {
                     window.location.reload();
                 }
             }, 3000);
@@ -584,6 +592,7 @@
             root: root,
             widget: parse(root.getAttribute('data-gate-widget')),
             messages: parse(root.getAttribute('data-gate-messages')),
+            reveal: root.getAttribute('data-gate-reveal') === 'reload' ? 'reload' : 'navigate',
             handle: null,
             busy: false,
             started: false,
@@ -705,6 +714,18 @@
 
     document.addEventListener('livewire:navigate', function () {
         navigationStarted = true;
+    });
+
+    // A plain page load (the "reload" reveal) has started: no fallback.
+    window.addEventListener('pagehide', function () {
+        unloading = true;
+    });
+
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+            unloading = false;
+            revealing = false;
+        }
     });
 
     document.addEventListener('livewire:navigating', function () {

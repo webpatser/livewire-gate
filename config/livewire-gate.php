@@ -33,6 +33,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Reveal
+    |--------------------------------------------------------------------------
+    |
+    | How the gate swaps to the form after a pass, and how a component using
+    | RequiresCaptcha returns to the gate: "navigate" (Livewire navigate) or
+    | "reload" (a plain page load, for apps that do not use navigate). The
+    | <x-gate::captcha reveal="..."> attribute overrides it per gate.
+    |
+    */
+
+    'reveal' => env('CAPTCHA_REVEAL', 'navigate'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Verification
     |--------------------------------------------------------------------------
     |

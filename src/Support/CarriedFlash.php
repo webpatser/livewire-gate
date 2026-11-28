@@ -103,6 +103,27 @@ final class CarriedFlash
         }
     }
 
+    /**
+     * Flash errors and old input the way a failed form POST does, so the
+     * gate on the next page carries them (used by RequiresCaptcha when a
+     * component returns to the gate). Password fields and the CSRF token are
+     * dropped.
+     *
+     * @param  array<array-key, mixed>  $input
+     */
+    public function flash(MessageBag $errors, array $input): void
+    {
+        if ($errors->isNotEmpty()) {
+            $this->session->flash('errors', (new ViewErrorBag)->put('default', $errors));
+        }
+
+        $input = $this->withoutSecrets($input);
+
+        if ($input !== []) {
+            $this->session->flash('_old_input', $input);
+        }
+    }
+
     public function forget(): void
     {
         $this->session->forget(self::SESSION_KEY);
@@ -151,6 +172,6 @@ final class CarriedFlash
 
     protected function path(string $url): string
     {
-        return '/'.trim((string) parse_url($url, PHP_URL_PATH), '/');
+        return PageUrl::path($url);
     }
 }

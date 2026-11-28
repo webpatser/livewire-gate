@@ -7,7 +7,6 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 use Webpatser\LivewireGate\CaptchaManager;
-use Webpatser\LivewireGate\Support\Messages;
 
 /**
  * Requires a valid session pass and spends it. Without one the request is
@@ -27,11 +26,7 @@ class EnsureCaptchaPassed
      */
     public function handle(Request $request, Closure $next, ?string $driver = null): Response
     {
-        if (! $this->captcha->consume($driver)) {
-            throw ValidationException::withMessages([
-                'captcha' => Messages::required(),
-            ]);
-        }
+        $this->captcha->ensurePassed($driver);
 
         return $next($request);
     }

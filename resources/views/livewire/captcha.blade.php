@@ -4,6 +4,7 @@
     aria-label="{{ __('gate::gate.label') }}"
     data-gate
     data-gate-driver="{{ $widget['driver'] ?? '' }}"
+    data-gate-reveal="{{ $revealMode }}"
     data-gate-widget="{{ json_encode($widget, JSON_UNESCAPED_SLASHES) }}"
     data-gate-messages="{{ json_encode($messages, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) }}"
 >
