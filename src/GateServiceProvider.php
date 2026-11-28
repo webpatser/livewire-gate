@@ -4,9 +4,11 @@ namespace Webpatser\LivewireGate;
 
 use Illuminate\Routing\Router;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
 use Webpatser\LivewireGate\Drivers\AltchaDriver;
 use Webpatser\LivewireGate\Http\Controllers\AltchaChallengeController;
 use Webpatser\LivewireGate\Http\Middleware\EnsureCaptchaPassed;
+use Webpatser\LivewireGate\Livewire\GateCaptcha;
 
 class GateServiceProvider extends ServiceProvider
 {
@@ -24,6 +26,8 @@ class GateServiceProvider extends ServiceProvider
         $this->loadTranslationsFrom(__DIR__.'/../lang', 'gate');
 
         $this->app->make(Router::class)->aliasMiddleware('captcha', EnsureCaptchaPassed::class);
+
+        Livewire::component('gate-captcha', GateCaptcha::class);
 
         $this->registerAltchaRoute();
 

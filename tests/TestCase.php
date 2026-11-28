@@ -3,6 +3,7 @@
 namespace Tests;
 
 use Illuminate\Contracts\Config\Repository;
+use Livewire\LivewireServiceProvider;
 use Orchestra\Testbench\TestCase as OrchestraTestCase;
 use Webpatser\LivewireGate\GateServiceProvider;
 
@@ -10,7 +11,7 @@ abstract class TestCase extends OrchestraTestCase
 {
     protected function getPackageProviders($app): array
     {
-        return [GateServiceProvider::class];
+        return [LivewireServiceProvider::class, GateServiceProvider::class];
     }
 
     protected function defineEnvironment($app): void

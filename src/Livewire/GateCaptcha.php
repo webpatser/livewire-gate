@@ -1,0 +1,187 @@
+<?php
+
+namespace Webpatser\LivewireGate\Livewire;
+
+use Illuminate\Contracts\View\View;
+use Illuminate\Foundation\Vite;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Validator;
+use Livewire\Attributes\Locked;
+use Livewire\Component;
+use Livewire\Livewire;
+use Webpatser\LivewireGate\CaptchaManager;
+use Webpatser\LivewireGate\Support\Messages;
+
+/**
+ * The captcha gate: renders the provider widget, verifies the token the
+ * page script hands over, stores the session pass and swaps the page to
+ * the same URL (Livewire navigate) so the protected slot renders.
+ */
+class GateCaptcha extends Component
+{
+    /**
+     * Turnstile tokens go up to 2048 characters, Altcha payloads are base64
+     * encoded JSON, Friendly Captcha responses up to 16 KB; anything beyond
+     * this is not a token. Each driver applies its own tighter limit.
+     */
+    public const int MAX_TOKEN_LENGTH = 20480;
+
+    #[Locked]
+    public ?string $driver = null;
+
+    /**
+     * The page the gate sits on, query string included. Locked, so the
+     * client cannot turn the reveal into an open redirect.
+     */
+    #[Locked]
+    public string $url = '';
+
+    public ?string $error = null;
+
+    protected static ?string $script = null;
+
+    public function mount(?string $driver = null): void
+    {
+        $this->driver = filled($driver) ? $driver : null;
+        $this->url = $this->currentUrl();
+    }
+
+    /**
+     * Verify the widget token. On a pass the session pass is stored and the
+     * page is swapped to the current URL, which then renders the slot.
+     */
+    public function verify(mixed $token = null): void
+    {
+        $captcha = $this->captcha();
+
+        if ($captcha->hasPassed($this->driver)) {
+            $this->reveal();
+
+            return;
+        }
+
+        $this->error = null;
+
+        $validator = Validator::make(
+            ['token' => $token],
+            ['token' => ['required', 'string', 'max:'.self::MAX_TOKEN_LENGTH]],
+        );
+
+        if ($validator->fails()) {
+            $this->error = Messages::failed();
+
+            return;
+        }
+
+        $key = $this->rateLimitKey();
+        $limit = (int) config('livewire-gate.rate_limit', 10);
+
+        if ($limit > 0) {
+            if (RateLimiter::tooManyAttempts($key, $limit)) {
+                $this->error = Messages::throttled(RateLimiter::availableIn($key));
+
+                return;
+            }
+
+            RateLimiter::hit($key, 60);
+        }
+
+        if ($captcha->verify((string) $token, request()->ip(), $this->driver)->failed()) {
+            $this->error = Messages::failed();
+
+            return;
+        }
+
+        $captcha->markPassed($this->driver);
+
+        $this->reveal();
+    }
+
+    /**
+     * Clear the error state; the page script resets the widget.
+     */
+    public function retry(): void
+    {
+        $this->error = null;
+    }
+
+    public function render(): View
+    {
+        $driver = $this->captcha()->driver($this->driver);
+
+        return view('gate::livewire.captcha', [
+            'widget' => $driver->widget(),
+            'invisible' => $driver->invisible(),
+            'nonce' => static::nonce(),
+            'script' => static::script(),
+            'messages' => [
+                'checking' => __('gate::gate.checking'),
+                'verifying' => __('gate::gate.verifying'),
+                'passed' => __('gate::gate.passed'),
+                'expired' => __('gate::gate.expired'),
+                'error' => __('gate::gate.error'),
+                'failed' => Messages::failed(),
+            ],
+        ]);
+    }
+
+    /**
+     * The nonce for the page script: the configured string (or callable),
+     * otherwise the Vite nonce when the app uses one.
+     */
+    public static function nonce(): ?string
+    {
+        $nonce = config('livewire-gate.nonce');
+
+        if (is_callable($nonce)) {
+            $nonce = $nonce();
+        }
+
+        if (blank($nonce) && class_exists(Vite::class)) {
+            $nonce = app(Vite::class)->cspNonce();
+        }
+
+        return filled($nonce) ? (string) $nonce : null;
+    }
+
+    public static function script(): string
+    {
+        return static::$script ??= (string) file_get_contents(__DIR__.'/../../resources/js/livewire-gate.js');
+    }
+
+    protected function reveal(): void
+    {
+        $this->redirect($this->url !== '' ? $this->url : $this->currentUrl(), navigate: true);
+    }
+
+    protected function captcha(): CaptchaManager
+    {
+        return app(CaptchaManager::class);
+    }
+
+    protected function rateLimitKey(): string
+    {
+        return 'livewire-gate:verify:'.sha1((string) request()->ip());
+    }
+
+    /**
+     * The full URL of the page, also when the gate mounts inside a Livewire
+     * update request (then the same-host referer, or Livewire's original
+     * URL).
+     */
+    protected function currentUrl(): string
+    {
+        if (! Livewire::isLivewireRequest()) {
+            return url()->full();
+        }
+
+        $referer = (string) request()->headers->get('referer', '');
+        $host = parse_url($referer, PHP_URL_HOST);
+
+        if ($referer !== '' && $host === request()->getHost()) {
+            return $referer;
+        }
+
+        return Livewire::originalUrl();
+    }
+}
