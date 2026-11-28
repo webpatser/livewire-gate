@@ -1,0 +1,241 @@
+<?php
+
+namespace Webpatser\LivewireGate;
+
+use Illuminate\Contracts\Session\Session;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Manager;
+use InvalidArgumentException;
+use Webpatser\LivewireGate\Contracts\Driver;
+use Webpatser\LivewireGate\Drivers\FakeDriver;
+use Webpatser\LivewireGate\Drivers\HCaptchaDriver;
+use Webpatser\LivewireGate\Drivers\ReCaptchaDriver;
+use Webpatser\LivewireGate\Drivers\TurnstileDriver;
+
+/**
+ * Resolves captcha drivers and keeps the session pass.
+ *
+ * Built-in drivers are created by create{Studly}Driver() methods, so a new
+ * built-in driver only needs its own method here. Custom drivers come in
+ * through extend(); their closure receives the container, the merged driver
+ * config and the driver name.
+ */
+class CaptchaManager extends Manager
+{
+    public const string SESSION_KEY = 'livewire-gate.pass';
+
+    /**
+     * Null when not faked, otherwise whether faked verifications pass.
+     */
+    protected ?bool $fake = null;
+
+    /**
+     * @var array<string, FakeDriver>
+     */
+    protected array $fakes = [];
+
+    protected bool $warnedUnprotected = false;
+
+    public function getDefaultDriver(): string
+    {
+        return (string) ($this->config->get('livewire-gate.default') ?: 'turnstile');
+    }
+
+    /**
+     * @param  string|null  $driver
+     *
+     * @throws InvalidArgumentException
+     */
+    public function driver($driver = null): Driver
+    {
+        $name = $this->name($driver);
+        $instance = parent::driver($name);
+
+        if (! $instance instanceof Driver) {
+            throw new InvalidArgumentException(sprintf('Captcha driver [%s] must implement [%s].', $name, Driver::class));
+        }
+
+        if ($this->fake === null) {
+            return $instance;
+        }
+
+        return $this->fakes[$name] ??= new FakeDriver($instance, $this->fake);
+    }
+
+    /**
+     * Fake every driver: always enabled, no provider requests, and verify
+     * passes (or fails with $passes = false).
+     */
+    public function fake(bool $passes = true): static
+    {
+        $this->fake = $passes;
+        $this->fakes = [];
+
+        return $this;
+    }
+
+    public function enabled(?string $driver = null): bool
+    {
+        return $this->driver($driver)->enabled();
+    }
+
+    public function siteKey(?string $driver = null): ?string
+    {
+        return $this->driver($driver)->siteKey();
+    }
+
+    /**
+     * Verify a widget token. The IP defaults to the current request IP.
+     */
+    public function verify(string $token, ?string $ip = null, ?string $driver = null): Verification
+    {
+        return $this->driver($driver)->verify($token, $ip ?? $this->requestIp());
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    public function cspHosts(?string $driver = null): array
+    {
+        return $this->driver($driver)->cspHosts();
+    }
+
+    /**
+     * Store a pass in the session, bound to the given (or default) driver.
+     */
+    public function markPassed(?string $driver = null): void
+    {
+        $this->session()->put(self::SESSION_KEY, [
+            'driver' => $this->name($driver),
+            'passed_at' => now()->getTimestamp(),
+        ]);
+    }
+
+    /**
+     * Whether the visitor holds a valid pass for the given (or default)
+     * driver. Always true when that driver is disabled.
+     */
+    public function hasPassed(?string $driver = null): bool
+    {
+        $name = $this->name($driver);
+
+        if (! $this->enabled($name)) {
+            $this->warnUnprotected($name);
+
+            return true;
+        }
+
+        $pass = $this->session()->get(self::SESSION_KEY);
+
+        if (! is_array($pass) || ($pass['driver'] ?? null) !== $name) {
+            return false;
+        }
+
+        $age = now()->getTimestamp() - (int) ($pass['passed_at'] ?? 0);
+
+        if ($age < 0 || $age > $this->passTtl()) {
+            $this->forget();
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Check the pass and, with "single_use", spend it.
+     */
+    public function consume(?string $driver = null): bool
+    {
+        $name = $this->name($driver);
+
+        if (! $this->hasPassed($name)) {
+            return false;
+        }
+
+        if ($this->enabled($name) && $this->config->get('livewire-gate.single_use', true)) {
+            $this->forget();
+        }
+
+        return true;
+    }
+
+    public function forget(): void
+    {
+        $this->session()->forget(self::SESSION_KEY);
+    }
+
+    public function passTtl(): int
+    {
+        return max(1, (int) $this->config->get('livewire-gate.pass_ttl', 600));
+    }
+
+    /**
+     * The driver config merged over the shared defaults.
+     *
+     * @return array<string, mixed>
+     */
+    public function configFor(string $driver): array
+    {
+        $shared = [
+            'timeout' => $this->config->get('livewire-gate.timeout', 5),
+            'send_ip' => $this->config->get('livewire-gate.send_ip', true),
+            'theme' => $this->config->get('livewire-gate.theme'),
+            'size' => $this->config->get('livewire-gate.size'),
+            'language' => $this->config->get('livewire-gate.language'),
+        ];
+
+        $own = (array) $this->config->get("livewire-gate.drivers.{$driver}", []);
+
+        return array_merge($shared, array_filter($own, fn (mixed $value): bool => $value !== null));
+    }
+
+    protected function createTurnstileDriver(): TurnstileDriver
+    {
+        return new TurnstileDriver('turnstile', $this->configFor('turnstile'));
+    }
+
+    protected function createHcaptchaDriver(): HCaptchaDriver
+    {
+        return new HCaptchaDriver('hcaptcha', $this->configFor('hcaptcha'));
+    }
+
+    protected function createRecaptchaDriver(): ReCaptchaDriver
+    {
+        return new ReCaptchaDriver('recaptcha', $this->configFor('recaptcha'));
+    }
+
+    /**
+     * @param  string  $driver
+     */
+    protected function callCustomCreator($driver): mixed
+    {
+        return $this->customCreators[$driver]($this->container, $this->configFor($driver), $driver);
+    }
+
+    protected function name(?string $driver): string
+    {
+        return $driver !== null && $driver !== '' ? $driver : $this->getDefaultDriver();
+    }
+
+    protected function session(): Session
+    {
+        return $this->container->make('session.store');
+    }
+
+    protected function requestIp(): ?string
+    {
+        return $this->container->bound('request') ? $this->container->make('request')->ip() : null;
+    }
+
+    protected function warnUnprotected(string $driver): void
+    {
+        if ($this->warnedUnprotected || ! $this->container->environment('production')) {
+            return;
+        }
+
+        $this->warnedUnprotected = true;
+
+        Log::warning("Captcha driver [{$driver}] has no secret key: the captcha gate is disabled and protects nothing.");
+    }
+}

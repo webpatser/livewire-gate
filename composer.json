@@ -1,0 +1,79 @@
+{
+    "name": "webpatser/livewire-gate",
+    "description": "Captcha gate for Livewire and Blade: check first, then show the form. Turnstile, hCaptcha, reCAPTCHA, Friendly Captcha, Altcha",
+    "keywords": [
+        "laravel",
+        "livewire",
+        "captcha",
+        "turnstile",
+        "hcaptcha",
+        "recaptcha",
+        "friendly-captcha",
+        "altcha",
+        "gate"
+    ],
+    "homepage": "https://github.com/webpatser/livewire-gate",
+    "license": "MIT",
+    "support": {
+        "issues": "https://github.com/webpatser/livewire-gate/issues",
+        "source": "https://github.com/webpatser/livewire-gate"
+    },
+    "authors": [
+        {
+            "name": "Christoph Kempen",
+            "email": "christoph@downsized.nl"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/routing": "^12.0|^13.0",
+        "illuminate/session": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/validation": "^12.0|^13.0",
+        "illuminate/view": "^12.0|^13.0",
+        "livewire/livewire": "^3.6|^4.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.20",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^4.0|^5.0",
+        "pestphp/pest-plugin-laravel": "^4.0|^5.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Webpatser\\LivewireGate\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Webpatser\\LivewireGate\\GateServiceProvider"
+            ],
+            "aliases": {
+                "Captcha": "Webpatser\\LivewireGate\\Facades\\Captcha"
+            }
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "sort-packages": true
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "scripts": {
+        "lint": [
+            "@php vendor/bin/pint"
+        ],
+        "test": [
+            "@php vendor/bin/pest"
+        ]
+    }
+}
