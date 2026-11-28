@@ -1,5 +1,9 @@
 # Livewire Gate
 
+[![Tests](https://github.com/webpatser/livewire-gate/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/webpatser/livewire-gate/actions/workflows/tests.yml)
+[![Packagist Version](https://img.shields.io/packagist/v/webpatser/livewire-gate)](https://packagist.org/packages/webpatser/livewire-gate)
+[![License](https://img.shields.io/packagist/l/webpatser/livewire-gate)](LICENSE.md)
+
 Captcha gate for Livewire and Blade: check first, then show the form. Turnstile, hCaptcha, reCAPTCHA, Friendly Captcha, Altcha.
 
 ## What sets it apart
@@ -198,6 +202,18 @@ Captcha::markPassed();  // act as a visitor who passed the gate
 
 `fake()` gives every driver the site key `fake-site-key` and never sends a request. `Captcha::driver()->verifiedTokens()` lists the tokens verified through the fake.
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for supported versions and how to report a vulnerability.
+
 ## License
 
-MIT
+MIT, see [LICENSE.md](LICENSE.md).

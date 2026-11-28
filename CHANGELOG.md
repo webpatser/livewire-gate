@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-11-28
+
+### Added
+- `<x-gate::captcha>` Blade component that wraps a form. Until the check is verified server side it renders the `gate-captcha` Livewire component and never the slot, so the protected markup is not in the HTML.
+- Automatic reveal: when the provider hands over a token the gate verifies it and swaps the page to the real form with Livewire navigate, with a full reload as fallback and focus on the first form field. The only button in the gate is "Try again" in the error state.
+- Session pass bound to the driver that granted it, with `pass_ttl` expiry and `single_use` (default on), spent by the `captcha` middleware.
+- `captcha` route middleware (optional driver parameter, for example `captcha:hcaptcha`) that throws a validation error on the `captcha` key without a valid pass (422 for JSON requests).
+- `Webpatser\LivewireGate\Rules\Captcha` validation rule for the token-in-the-form flow.
+- Five drivers: Cloudflare Turnstile (default), hCaptcha, Google reCAPTCHA (v2 checkbox and v3 score with `min_score`), Friendly Captcha and self-hosted Altcha (package-served challenge route, local verification with an HMAC key, replay protection).
+- Custom drivers through `Captcha::extend()` and the `Contracts\Driver` contract, a `SiteverifyDriver` base class, and client side adapters registered with the `livewire-gate:init` event or `window.LivewireGate.register()`.
+- `Captcha::cspHosts()` returning the `script-src`, `frame-src` and `connect-src` hosts of the active driver, optional script nonce (configured string, callable or Vite nonce), and compatibility with Livewire `csp_safe` (no Alpine expressions).
+- Fail closed verification: a timeout, a connection error or an unexpected provider response never grants a pass. Verify attempts are rate limited per IP (`rate_limit`).
+- A driver without its secret is disabled; in production a warning is logged.
+- `Captcha::fake()`, `Captcha::fake(false)` and `Captcha::markPassed()` for tests.
+- `en` and `nl` translations, publishable config, views and language files (`gate-config`, `gate-views`, `gate-lang`).
+
+[Unreleased]: https://github.com/webpatser/livewire-gate/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/webpatser/livewire-gate/releases/tag/v1.0.0
